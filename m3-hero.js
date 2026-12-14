@@ -466,9 +466,10 @@
     lookAt(C, 1.3, 1.8, 5.6, 1.3, 0.95, -0.6);
     C.foc = Math.min(h * 1.24, w * 0.66);
     wide = window.matchMedia("(min-width: 861px)").matches;
-    if (!wide) C.foc = Math.min(h * 0.95, w * 0.85);
+    if (!wide) C.foc = window.innerWidth > window.innerHeight ? Math.min(h * 0.95, w * 0.85) : Math.min(Math.max(h, w) * 0.95, w * 0.85); /* mobile: portrait scales by width, landscape keeps the original fit */
     C.cx = w * 0.5;
     C.cy = h * 0.55;
+    if (!wide) C.cy -= Math.min(64, h * 0.2) - 14; /* mobile: lift the scene to close the empty gap under the headline, keeping labels clear of the top */
     ribbonLines(NL - 1, 4, w);
     drawCueMarks();
     V.gy = yOf(0.1, 0) * 0.85;
