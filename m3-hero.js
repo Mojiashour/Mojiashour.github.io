@@ -105,6 +105,7 @@
     }
     if (T.on) { var tx = X - T.x, tz = Z - T.z; h -= 0.4 * T.amt * Math.exp(-(tx * tx + tz * tz) / 0.6); }
     h += 0.028 * Math.sin((X + W.S) * 0.75 - W.t * 0.5) * Math.cos(Z * 0.55 + W.t * 0.2);
+    if (IN.on && IN.rip >= 0) { var rd = Math.hypot(X, Z) - IN.rip; h += 0.16 * IN.ripA * Math.exp(-rd * rd * 1.6) * Math.cos(rd * 3.2); }
     return h;
   }
 
@@ -178,6 +179,8 @@
     var dist = Math.hypot(m.pos[0] - o.pos[0], m.pos[1] - o.pos[1], m.pos[2] - o.pos[2]);
     var tt = clamp((Math.abs(dist - 1.42) / 1.42) * 1.3 + 0.6 * Cc + 0.22 * A - 0.15 * R, 0, 1);
     O.ten += (tt - O.ten) * Math.min(1, dt * 4);
+    if (IN.on && IN.mind < 0.6) m.n = 0;
+    if (IN.on && IN.mood < 0.6) o.n = 0;
     pushTrail(m, W.S); pushTrail(o, W.S);
   }
 
@@ -272,13 +275,43 @@
     });
   }
 
+  /* ---------- intro choreography (M -> M1 Mind -> M2 Mood -> M3 Milieu) ---------- */
+  /* slower, sequential: word appears -> orb falls from under the word -> lands and blooms into its orbit */
+  var IB = { b1: 0.7, b2: 2.2, b3: 3.7, end: 5.15,
+             mFly0: 1.0, mFly1: 1.8, oFly0: 2.5, oFly1: 3.3,
+             mil0: 4.55, mil1: 5.1, unc: 4.55 };
+  var IN = { on: false, t: 0, rate: 1, mind: 1, mood: 1, mil: 1, mdy: 0, odx: 0, ody: 0, rip: -1, ripA: 0,
+             mOrb: 1, oOrb: 1, mFly: -1, oFly: -1, milSweep: 1, head: 1,
+             uncSpawned: false };
+  function easeOut(u) { u = clamp(u, 0, 1); return 1 - Math.pow(1 - u, 3); }
+  function easeIO(u) { u = clamp(u, 0, 1); return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2; }
+  function introState(t) {
+    var a;
+    IN.mdy = 0; IN.odx = 0; IN.ody = 0;
+    /* Mind: orb flies on the overlay until mFly1, then the canvas orb takes over and the orbit blooms */
+    IN.mFly = (t >= IB.mFly0 && t < IB.mFly1 + 0.14) ? clamp((t - IB.mFly0) / (IB.mFly1 - IB.mFly0), 0, 1) : -1;
+    IN.mOrb = t >= IB.mFly1 ? 1 : 0;
+    IN.mind = easeIO((t - IB.mFly1) / 0.5);
+    /* Mood */
+    IN.oFly = (t >= IB.oFly0 && t < IB.oFly1 + 0.14) ? clamp((t - IB.oFly0) / (IB.oFly1 - IB.oFly0), 0, 1) : -1;
+    IN.oOrb = t >= IB.oFly1 ? 1 : 0;
+    IN.mood = easeIO((t - IB.oFly1) / 0.5);
+    /* Milieu: fabric sweeps in from the left, ripple from the figure */
+    a = easeIO((t - IB.mil0) / (IB.mil1 - IB.mil0)); IN.mil = a;
+    IN.milSweep = t >= IB.mil0 ? easeIO((t - IB.mil0) / (IB.mil1 - IB.mil0 - 0.15)) : 0;
+    IN.rip = t >= IB.mil0 ? (t - IB.mil0) * 3.6 : -1;
+    IN.ripA = t >= IB.mil0 ? (1 - a) * 0.9 + 0.1 * (1 - smooth(1.25, 1.6, t - IB.mil0)) : 0;
+  }
+
   /* ---------- orbit drawing ---------- */
   var TMP = [0, 0, 0];
   var V = { gy: 0, ring: 0.85, trail: 44, orb: 1 };
+  var PLS = { orb: 0, fab: 0 }; /* headline pulses: "inner" -> orbits, "outer" -> fabric */
   function drawOrb(x, y, r, col, a) {
-    var g = ctx.createRadialGradient(x, y, 0, x, y, r * 4.2);
-    g.addColorStop(0, rgba(col, 0.3 * a)); g.addColorStop(1, rgba(col, 0));
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 4.2, 0, Math.PI * 2); ctx.fill();
+    var hr = r * (4.2 + 3.2 * PLS.orb), ha = (0.3 + 0.34 * PLS.orb) * a;
+    var g = ctx.createRadialGradient(x, y, 0, x, y, hr);
+    g.addColorStop(0, rgba(col, ha)); g.addColorStop(1, rgba(col, 0));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, hr, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = rgba(col, a); ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = rgba(WHITE, 0.75 * a); ctx.lineWidth = 0.8; ctx.beginPath(); ctx.arc(x, y, r + 0.9, 0, Math.PI * 2); ctx.stroke();
   }
@@ -294,7 +327,7 @@
     var L = Math.hypot(x2 - x1, y2 - y1) || 1, nx = -(y2 - y1) / L, ny = (x2 - x1) / L;
     var vib = Math.sin(W.t * 41) * O.ten * O.ten * 3.2;
     var cx = mx + (ax - mx) * sag + nx * vib, cy = my + (ay - my) * sag + ny * vib;
-    var a = (0.32 + 0.5 * O.ten) * (front ? 1 : 0.6);
+    var a = (0.32 + 0.5 * O.ten) * (front ? 1 : 0.6) * IN.mind * IN.mood;
     var g = ctx.createLinearGradient(x1, y1, x2, y2);
     g.addColorStop(0, rgba(COLS[0], a)); g.addColorStop(1, rgba(COLS[1], a));
     ctx.strokeStyle = g; ctx.lineWidth = 0.6 + 1.3 * O.ten;
@@ -310,32 +343,44 @@
     ctx.lineCap = "round";
     for (bi = 0; bi < 2; bi++) {
       var b = bodies[bi], col = COLS[bi], i;
+      var ba = bi === 0 ? IN.mind : IN.mood;
+      if (ba < 0.01) continue;
+      var ox = bi === 0 ? 0 : IN.odx, oy = bi === 0 ? IN.mdy : IN.ody;
       var p = new Path2D(), pen = false, lx = 0, ly = 0, ld = 0, lok = false;
       for (i = 0; i <= 84; i++) {
         bodyPos(b, (i / 84) * Math.PI * 2, W.t, O.wob, TMP);
-        var ok = proj(C, TMP[0], TMP[1] + V.gy, TMP[2]);
+        var sc = 1 + 0.48 * PLS.orb;
+        if (PLS.orb > 0) { TMP[0] *= sc; TMP[1] = b.yc + (TMP[1] - b.yc) * sc; TMP[2] *= sc; }
+        var ok = proj(C, TMP[0] + ox, TMP[1] + V.gy + oy, TMP[2]);
         if (ok && lok && ((ld + PD) * 0.5 < figD) === front) { if (!pen) { p.moveTo(lx, ly); pen = true; } p.lineTo(PX, PY); } else pen = false;
         lx = PX; ly = PY; ld = PD; lok = ok;
       }
-      ctx.strokeStyle = rgba(col, V.ring * (front ? 1 : 0.45)); ctx.lineWidth = 0.8; ctx.stroke(p);
+      if (PLS.orb > 0.02) { ctx.strokeStyle = rgba(col, 0.18 * PLS.orb * ba * (front ? 1 : 0.5)); ctx.lineWidth = 5.5 * PLS.orb; ctx.stroke(p); }
+      ctx.strokeStyle = rgba(col, Math.min(1, V.ring * ba * (front ? 1 : 0.45) + 0.45 * PLS.orb)); ctx.lineWidth = 0.8 + 1.35 * PLS.orb; ctx.stroke(p);
       var NB = 6, ps = [], q;
       for (q = 0; q < NB; q++) ps.push(new Path2D());
       var n = Math.min(b.n, V.trail);
       lok = false;
+      var scT = 1 + 0.48 * PLS.orb;
       for (var s = 0; s < n; s++) {
         var ii = ((b.head - 1 - s + TR * 2) % TR) * 4;
-        var ok2 = proj(C, b.tr[ii], b.tr[ii + 1] + V.gy, b.tr[ii + 2]);
+        var txp = b.tr[ii] * scT, typ = b.yc + (b.tr[ii + 1] - b.yc) * scT, tzp = b.tr[ii + 2] * scT;
+        var ok2 = proj(C, txp + ox, typ + V.gy + oy, tzp);
         if (ok2 && lok && ((ld + PD) * 0.5 < figD) === front) { q = Math.min(NB - 1, Math.floor((s / n) * NB)); ps[q].moveTo(lx, ly); ps[q].lineTo(PX, PY); }
         lx = PX; ly = PY; ld = PD; lok = ok2;
       }
-      for (q = 0; q < NB; q++) { var kk = 1 - q / NB; ctx.strokeStyle = rgba(col, kk * kk * (front ? 0.85 : 0.42)); ctx.lineWidth = (0.4 + kk * 1.7) * V.orb; ctx.stroke(ps[q]); }
+      for (q = 0; q < NB; q++) { var kk = 1 - q / NB; ctx.strokeStyle = rgba(col, kk * kk * ba * (front ? 0.85 : 0.42)); ctx.lineWidth = (0.4 + kk * 1.7) * V.orb; ctx.stroke(ps[q]); }
     }
-    drawTether(figD, front);
+    if (IN.mind * IN.mood > 0.01) drawTether(figD, front);
     for (bi = 0; bi < 2; bi++) {
       var bd = bodies[bi];
-      if (!proj(C, bd.pos[0], bd.pos[1] + V.gy, bd.pos[2])) continue;
+      var oa = bi === 0 ? IN.mOrb : IN.oOrb;
+      if (oa < 0.01) continue;
+      var dpx = bd.pos[0], dpy = bd.pos[1], dpz = bd.pos[2];
+      if (PLS.orb > 0) { var scD = 1 + 0.48 * PLS.orb; dpx *= scD; dpy = bd.yc + (dpy - bd.yc) * scD; dpz *= scD; }
+      if (!proj(C, dpx + (bi === 0 ? 0 : IN.odx), dpy + V.gy + (bi === 0 ? IN.mdy : IN.ody), dpz)) continue;
       if ((PD < figD) !== front) continue;
-      drawOrb(PX, PY, clamp(0.055 * PS * V.orb, 2.6, 9), COLS[bi], front ? 1 : 0.72);
+      drawOrb(PX, PY, clamp(0.055 * PS * V.orb, 2.6, 9) * (1 + 0.55 * PLS.orb), COLS[bi], oa * (front ? 1 : 0.72));
     }
   }
 
@@ -453,15 +498,22 @@
       for (var i = 0; i <= 170; i++) {
         var X = -13 + i * 0.19, pin = pinchAt(X), am = uncAt(X);
         var Ze = -0.6 + (Zk + 0.6) * (1 - 0.55 * pin) + (k % 2 === 0 ? 1 : -1) * 0.32 * am * Math.sin(X * 2.2 + W.t * 1.4 + k * 0.7);
-        if (proj(C, X, yOf(X, Ze), Ze)) { if (pen) p.lineTo(PX, PY); else p.moveTo(PX, PY); pen = true; } else pen = false;
+        var Yf = yOf(X, Ze);
+        if (PLS.fab > 0) { /* elastic swell travelling along the corridor */
+          Yf += PLS.fab * 0.16 * Math.sin(X * 0.9 - PLS.fabT * 5.5 + k * 0.35) * (0.6 + 0.4 * Math.cos(Zk * 1.5));
+          Ze += PLS.fab * 0.10 * (Zk + 0.6) * Math.sin(X * 0.7 - PLS.fabT * 5.5);
+        }
+        if (proj(C, X, Yf, Ze)) { if (pen) p.lineTo(PX, PY); else p.moveTo(PX, PY); pen = true; } else pen = false;
       }
-      var cen = Math.exp(-((Zk + 0.3) * (Zk + 0.3)) / 3.2), col = mixc(MIL_L, MIL_D, 0.2 + 0.5 * cen), a = 0.3 + 0.55 * cen;
+      var cen = Math.exp(-((Zk + 0.3) * (Zk + 0.3)) / 3.2), col = mixc(MIL_L, MIL_D, 0.2 + 0.5 * cen), a = (0.3 + 0.55 * cen) * IN.mil;
+      if (PLS.fab > 0) { a = Math.min(1, a + 0.32 * PLS.fab); col = mixc(col, MIL_D, 0.45 * PLS.fab); }
       var g = ctx.createLinearGradient(0, 0, w, 0);
       g.addColorStop(0, rgba(col, 0)); g.addColorStop(fa, rgba(col, 0)); g.addColorStop(fb, rgba(col, a));
       g.addColorStop(0.93, rgba(col, a)); g.addColorStop(1, rgba(col, 0));
       ctx.strokeStyle = g; ctx.lineWidth = Math.abs(Zk) < 0.17 ? 1.05 : 0.7; ctx.stroke(p);
     }
   }
+  function milieuClip(w, h) { ctx.save(); ctx.beginPath(); ctx.rect(0, 0, w * IN.milSweep, h); ctx.clip(); }
   function draw(w, h) {
     lookAt(C, 1.3, 1.8, 5.6, 1.3, 0.95, -0.6);
     C.foc = Math.min(h * 1.24, w * 0.66);
@@ -470,17 +522,22 @@
     C.cx = w * 0.5;
     C.cy = h * 0.55;
     if (!wide) C.cy -= Math.min(64, h * 0.2) - 14; /* mobile: lift the scene to close the empty gap under the headline, keeping labels clear of the top */
-    ribbonLines(NL - 1, 4, w);
-    drawCueMarks();
+    var swept = IN.on && IN.milSweep < 0.999;
+    if (swept) milieuClip(w, h); /* Milieu unfolds from the left (the side of the words under M) toward the right */
+    if (IN.mil > 0.005) ribbonLines(NL - 1, 4, w);
+    if (IN.mil > 0.005) { ctx.save(); ctx.globalAlpha = IN.mil; drawCueMarks(); ctx.restore(); }
+    if (swept) ctx.restore();
     V.gy = yOf(0.1, 0) * 0.85;
     pose(W.ph, W.t);
     var figD = projectFigure(V.gy);
     drawOrbitLayer(figD, false);
     footShadow();
     ctx.fillStyle = FIG_FILL; ctx.fill(figurePath());
-    ribbonLines(3, 0, w);
+    if (swept) milieuClip(w, h);
+    if (IN.mil > 0.005) ribbonLines(3, 0, w);
+    if (swept) ctx.restore();
     drawOrbitLayer(figD, true);
-    drawCueLabels();
+    if (IN.mil > 0.005) { ctx.save(); ctx.globalAlpha = IN.mil; drawCueLabels(); ctx.restore(); }
     if (wide) { /* keep the text column quiet */
       var g = ctx.createLinearGradient(0, 0, w * 0.4, 0);
       g.addColorStop(0, "rgba(255,255,255,0.92)"); g.addColorStop(0.45, "rgba(255,255,255,0.82)"); g.addColorStop(1, "rgba(255,255,255,0)");
@@ -535,10 +592,13 @@
     T.on = T.amt > 0.01;
     var prox = hit ? Math.exp(-(T.x * T.x + T.z * T.z) / 5.1) : 0;
     T.nudge = prox * (0.15 + clamp(spd / 700, 0, 1.5)) * (ptr.down ? 2 : 1);
+    introTick(dt);
+    typeTick(dt);
     if (!paused) step(dt);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cw, ch);
     draw(cw, ch);
+    drawOverlay();
   }
   var raf = 0, last = 0, visible = true, paused = false;
   function loop(now) {
@@ -555,14 +615,17 @@
   function local(e) { var r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
   var sel = -1;
   var btns = [].slice.call(hero.querySelectorAll("[data-m3k]"));
-  var pauseBtn = hero.querySelector("[data-m3pause]");
-  function mark(k) { sel = k; btns.forEach(function (b) { b.setAttribute("aria-pressed", String(+b.getAttribute("data-m3k") === k)); }); }
+  var pauseBtn = null;
+  var hints = [].slice.call(hero.querySelectorAll(".m3hint"));
+  function hint(i) { for (var h = 0; h < hints.length; h++) { hints[h].classList.toggle("on", h === i); hints[h].setAttribute("aria-hidden", String(h !== i)); } }
+  function mark(k) { sel = k; btns.forEach(function (b) { b.setAttribute("aria-pressed", String(+b.getAttribute("data-m3k") === k)); }); hint(sel >= 0 ? 1 : 0); }
   function dropAt(x, y) {
     var X = P.spawn * 0.6, r = hitZ(C, x, y, -0.6);
     if (r) X = r[0];
     X = clamp(X, 2.4, P.spawn);
     if (sel < 0) return;
     addCue(sel, X, randLat());
+    mark(-1); stage.classList.remove("m3armed"); /* placed: back to the opening prompt */
     W.timer = Math.min(W.timer, 4); /* leave a short gap before the next automatic element */
     redraw();
   }
@@ -580,11 +643,378 @@
   }
   if (pauseBtn) pauseBtn.addEventListener("click", function () { setPaused(!paused); });
 
-  /* start: one Uncertainty approaching gently */
-  addCue(UNC, 5.2, -0.4);
   var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (/[?&]m3still/.test(location.search)) reduce = true;
-  if (reduce) { /* settle into a still frame; visitors can press Walk */
+
+  /* intro: typography and canvas share one clock (introTick), so they never drift apart */
+  var root = document.documentElement;
+  var lab = hero.querySelector(".lab"), m3el = lab && lab.querySelector(".m3"), supEl = m3el && m3el.querySelector("sup"), mmmEl = lab && lab.querySelector(".mmm");
+  var barEls = [].slice.call(hero.querySelectorAll(".m3key, .m3ctl"));
+  var h1El = hero.querySelector("h1");
+  var digs = [], parts = [], supHTML = "", mmmHTML = "";
+  var wantIntro = !reduce && !!supEl && !!mmmEl && root.classList.contains("m3pre");
+  /* overlay canvas: the orbs fall from under the words, across the page, onto the figure */
+  var ov = null, octx = null, ow = 0, oh = 0, odpr = 1;
+  function overlayOn() {
+    ov = document.createElement("canvas"); ov.className = "m3fly"; ov.setAttribute("aria-hidden", "true");
+    document.body.appendChild(ov); octx = ov.getContext("2d");
+  }
+  function overlayOff() { if (ov && ov.parentNode) ov.parentNode.removeChild(ov); ov = null; octx = null; }
+  function overlaySize() {
+    var d = Math.min(2, window.devicePixelRatio || 1), w = window.innerWidth, h = window.innerHeight;
+    if (w !== ow || h !== oh || d !== odpr) { ow = w; oh = h; odpr = d; ov.width = Math.round(w * d); ov.height = Math.round(h * d); }
+    octx.setTransform(d, 0, 0, d, 0, 0);
+    octx.clearRect(0, 0, w, h);
+  }
+  function wordAnchor(el) {
+    var r = el.getBoundingClientRect();
+    return [r.left + r.width / 2, r.bottom + 7];
+  }
+  function bodyScreen(bi) {
+    var bd = bi === 0 ? O.m : O.o;
+    if (!proj(C, bd.pos[0], bd.pos[1] + V.gy, bd.pos[2])) return null;
+    var r = cv.getBoundingClientRect();
+    return [r.left + PX, r.top + PY, clamp(0.055 * PS * V.orb, 2.6, 9)];
+  }
+  function bez(p0, p1, p2, u) { var v = 1 - u; return [v * v * p0[0] + 2 * v * u * p1[0] + u * u * p2[0], v * v * p0[1] + 2 * v * u * p1[1] + u * u * p2[1]]; }
+  function drawFlight(bi, f, t, fly1) {
+    if (f < 0 || !parts.length) return;
+    var word = bi === 0 ? parts[0][0] : parts[1][1];
+    var end = bodyScreen(bi);
+    if (!end) return;
+    var st = wordAnchor(word);
+    var dx = end[0] - st[0], dy = end[1] - st[1];
+    /* control point: leave the word downward, then curve toward the figure (gravity-like) */
+    var cp = [st[0] + dx * 0.18, st[1] + dy * 0.62];
+    var u = f * f * (0.35 + 0.65 * f); /* slow release, accelerating fall, easing into the landing */
+    u = clamp(u / 1.0, 0, 1);
+    var land = f >= 1;
+    var fade = land ? 1 - clamp((t - fly1) / 0.14, 0, 1) : 1;
+    var appear = clamp(f / 0.08, 0, 1);
+    var col = COLS[bi];
+    /* delicate fading motion arc behind the orb */
+    if (!land) {
+      var N = 26, tail = 0.22;
+      octx.lineCap = "round";
+      for (var i = 0; i < N; i++) {
+        var ua = Math.max(0, u - tail + tail * (i / N)), ub = Math.max(0, u - tail + tail * ((i + 1) / N));
+        if (ub <= 0) continue;
+        var a1 = bez(st, cp, end, ua), b1 = bez(st, cp, end, ub);
+        var k = (i + 1) / N;
+        octx.strokeStyle = rgba(col, 0.38 * k * k * appear);
+        octx.lineWidth = 0.4 + 1.4 * k;
+        octx.beginPath(); octx.moveTo(a1[0], a1[1]); octx.lineTo(b1[0], b1[1]); octx.stroke();
+      }
+    }
+    var p = bez(st, cp, end, u);
+    var r = end[2] * (0.8 + 0.2 * u);
+    octx.save(); octx.globalAlpha = fade * appear;
+    drawOrbOn(octx, p[0], p[1], r, col);
+    octx.restore();
+    /* small release ripple under the word as the orb detaches */
+    if (f < 0.3) {
+      var q = f / 0.3;
+      octx.strokeStyle = rgba(col, 0.35 * (1 - q)); octx.lineWidth = 0.8;
+      octx.beginPath(); octx.arc(st[0], st[1], 3 + 9 * q, 0, Math.PI * 2); octx.stroke();
+    }
+  }
+  function drawOrbOn(c, x, y, r, col) {
+    var g = c.createRadialGradient(x, y, 0, x, y, r * 4.2);
+    g.addColorStop(0, rgba(col, 0.3)); g.addColorStop(1, rgba(col, 0));
+    c.fillStyle = g; c.beginPath(); c.arc(x, y, r * 4.2, 0, Math.PI * 2); c.fill();
+    c.fillStyle = rgba(col, 1); c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = rgba(WHITE, 0.75); c.lineWidth = 0.8; c.beginPath(); c.arc(x, y, r + 0.9, 0, Math.PI * 2); c.stroke();
+  }
+  /* Milieu arrival: a slender bundle of neutral-gray elastic threads detaches from under the word "Milieu",
+     cascades down a curved flow onto the ground beneath the figure, then fans out along the corridor and
+     settles into the spacetime-fabric mesh as it ripples in. */
+  var TH = [
+    /* depth Z, shade, release delay (s), strand length, wave phase, width */
+    { z: 1.25,  c: MIL_L,  d: 0.12, len: 0.30, ph: 0.0, w: 0.75 },
+    { z: 0.85,  c: MIL_L,  d: 0.08, len: 0.33, ph: 1.1, w: 0.8 },
+    { z: 0.45,  c: GRAY,   d: 0.04, len: 0.36, ph: 2.3, w: 0.95 },
+    { z: 0.05,  c: GRAY,   d: 0.00, len: 0.38, ph: 3.4, w: 1.05 },
+    { z: -0.35, c: MIL_L,  d: 0.05, len: 0.35, ph: 4.2, w: 0.9 },
+    { z: -0.75, c: MIL_L,  d: 0.09, len: 0.32, ph: 5.0, w: 0.85 },
+    { z: -1.1,  c: MIL_L,  d: 0.13, len: 0.30, ph: 5.9, w: 0.7 }
+  ];
+  var TH0 = 3.85, THF = 0.75, THU = 0.5; /* release, fall duration, unfurl duration */
+  function groundScreen(X, Z) {
+    if (!proj(C, X, yOf(X, Z), Z)) return null;
+    var r = cv.getBoundingClientRect();
+    return [r.left + PX, r.top + PY];
+  }
+  function bez3(p0, p1, p2, p3, u) {
+    var v = 1 - u;
+    return [v*v*v*p0[0] + 3*v*v*u*p1[0] + 3*v*u*u*p2[0] + u*u*u*p3[0],
+            v*v*v*p0[1] + 3*v*v*u*p1[1] + 3*v*u*u*p2[1] + u*u*u*p3[1]];
+  }
+  function drawMilieuCue(t) {
+    if (!parts.length || t < TH0 || !IN.on) return;
+    var S = wordAnchor(parts[2][1]);
+    octx.lineCap = "round"; octx.lineJoin = "round";
+    var n = TH.length;
+    for (var k = 0; k < n; k++) {
+      var th = TH[k], kk = k - (n - 1) / 2;
+      var land = groundScreen(-1.2, th.z), far = groundScreen(10.5, th.z);
+      if (!land || !far) continue;
+      var tau = t - TH0 - th.d;
+      if (tau <= 0) continue;
+      var fall = clamp(tau / THF, 0, 1);
+      var unf = clamp((tau - THF) / THU, 0, 1);
+      /* head falls with gentle acceleration; the tail releases from the word and follows */
+      var head = fall * fall * (3 - 2 * fall) * 0.35 + Math.pow(fall, 1.6) * 0.65;
+      head = clamp(head, 0, 1);
+      var rel = clamp((fall - 0.22) / 0.78, 0, 1); rel = rel * rel * (3 - 2 * rel);
+      var tail = Math.max(0, Math.min(rel, head - 0.42)); /* tail lets go of the word, then follows the head down */
+      var spread0 = kk * 6.5; /* bundle width under the word */
+      var s0 = [S[0] + spread0, S[1] + 2];
+      var drop = land[1] - s0[1];
+      /* drop nearly straight under the word, then sweep right and flatten onto the ground */
+      var c1 = [s0[0] + spread0 * 0.8 + 6, s0[1] + drop * 0.50];
+      var c2 = [land[0] - (land[0] - s0[0]) * 0.22 + kk * 10, land[1] - drop * 0.10];
+      var depth = 1 - Math.abs(th.z) / 1.8;
+      var alpha = 0.70 + 0.28 * depth;
+      var fadeIn = clamp(tau / 0.14, 0, 1);
+      var fadeOut = unf > 0 ? 1 - smooth(0.45, 1, unf) : 1;
+      var A = alpha * fadeIn * fadeOut;
+      if (A <= 0.005) continue;
+      var settle = unf > 0 ? Math.sin(unf * Math.PI * 3 + th.ph * 0.5) * (1 - unf) * (1 - unf) * 7 : 0;
+      var pts = [], i, p;
+      if (fall < 1) {
+        var N = 48;
+        for (i = 0; i <= N; i++) {
+          var q = tail + (head - tail) * (i / N);
+          p = bez3(s0, c1, c2, land, q);
+          var sway = Math.sin(q * 6.5 - t * 3.6 + th.ph) * (2.0 + 1.2 * Math.abs(kk) / 3) * Math.sin(Math.PI * q);
+          p[0] += sway;
+          pts.push(p);
+        }
+      } else {
+        /* landed: trailing end slides down the curve and lays onto the ground while the head runs right */
+        var lay = easeIO(clamp(unf / 0.5, 0, 1));
+        var backLen = 0.34 * (1 - lay);
+        for (i = 14; i >= 1; i--) {
+          var qq = 1 - backLen * (i / 14);
+          pts.push(bez3(s0, c1, c2, land, qq));
+        }
+        var reach = easeOut(unf);
+        var M = 70;
+        for (i = 0; i <= M; i++) {
+          var g = i / M;
+          var Xw = -1.2 + (10.5 + 1.2) * reach * g;
+          var gp = groundScreen(Xw, th.z);
+          if (!gp) continue;
+          var rip = settle * Math.sin(g * Math.PI * 2.4 - unf * 5) * smooth(0, 0.2, g);
+          pts.push([gp[0], gp[1] + rip]);
+        }
+      }
+      if (pts.length < 2) continue;
+      octx.strokeStyle = rgba(th.c, A);
+      octx.lineWidth = th.w + 0.45;
+      octx.beginPath(); octx.moveTo(pts[0][0], pts[0][1]);
+      for (var m = 1; m < pts.length; m++) octx.lineTo(pts[m][0], pts[m][1]);
+      octx.stroke();
+    }
+  }
+  function drawOverlay() {
+    if (!ov || !IN.on) return;
+    overlaySize();
+    drawFlight(0, IN.mFly, IN.t, IB.mFly1);
+    drawFlight(1, IN.oFly, IN.t, IB.oFly1);
+    drawMilieuCue(IN.t);
+  }
+
+  function introDOM() {
+    supHTML = supEl.innerHTML; mmmHTML = mmmEl.innerHTML;
+    supEl.innerHTML = '<span class="m3slot" aria-hidden="true"><span>1</span><span>2</span><span>3</span></span>';
+    m3el.setAttribute("aria-label", "M³");
+    digs = [].slice.call(supEl.querySelectorAll(".m3slot>span"));
+    mmmEl.innerHTML = '<span class="m3p">Mind</span><span class="m3p">, </span><span class="m3p">Mood</span><span class="m3p">, </span><em class="m3p">Milieu</em>';
+    var ps = mmmEl.querySelectorAll(".m3p");
+    parts = [[ps[0]], [ps[1], ps[2]], [ps[3], ps[4]]];
+    hero.classList.add("m3intro");
+    root.classList.add("m3intro");
+    if (h1El2) { h1El2.style.opacity = "0"; typeDOM(); }
+    root.classList.add("m3barwait");
+    root.classList.remove("m3pre");
+    overlayOn();
+    introType(0);
+  }
+  function show(el, a, dy, em) {
+    el.style.opacity = a.toFixed(3);
+    el.style.transform = "translateY(" + dy.toFixed(3) + em + ")";
+  }
+  function introType(t) {
+    /* superscript: each digit slips up into place; the previous one slips up and out */
+    var starts = [IB.b1, IB.b2, IB.b3], D = 0.42, i, u;
+    for (i = 0; i < 3; i++) {
+      u = easeOut((t - starts[i]) / D);
+      var out = i < 2 ? clamp((t - starts[i + 1]) / 0.2, 0, 1) : 0; /* outgoing digit leaves quickly: no lingering ghost */
+      show(digs[i], u * (1 - out), 0.32 * (1 - u) - 0.32 * out, "em");
+    }
+    /* subtitle: Mind, then Mood, then Milieu rise softly into place */
+    for (i = 0; i < 3; i++) {
+      u = easeOut((t - starts[i] - 0.04) / 0.5);
+      for (var j = 0; j < parts[i].length; j++) show(parts[i][j], u, 5 * (1 - u), "px");
+    }
+  }
+  function introFinish() {
+    IN.on = false; IN.t = IB.end;
+    IN.mind = IN.mood = IN.mil = 1; IN.mdy = IN.odx = IN.ody = 0; IN.rip = -1; IN.ripA = 0;
+    IN.mOrb = IN.oOrb = 1; IN.mFly = IN.oFly = -1; IN.milSweep = 1; IN.head = 1;
+    overlayOff();
+    supEl.innerHTML = supHTML; mmmEl.innerHTML = mmmHTML;
+    m3el.removeAttribute("aria-label");
+    root.classList.remove("m3intro");
+    hero.classList.remove("m3intro");
+    typeBegin(skipAll);
+    if (!IN.uncSpawned) { addCue(UNC, 5.2, -0.4); IN.uncSpawned = true; }
+    W.timer = 0;
+  }
+  function introTick(dt) {
+    if (!IN.on) return;
+    IN.t += dt * IN.rate;
+    /* as soon as the Milieu fabric ripples in, send the first Uncertainty toward the figure */
+    if (!IN.uncSpawned && IN.t >= IB.unc) {
+      IN.uncSpawned = true;
+      addCue(UNC, 5.2, -0.4);
+      nextAuto = TREE; /* the loop continues with Tree afterwards */
+      W.timer = 0;
+    }
+    /* Milieu has rippled in and the first Uncertainty is on its way: finish, and let it continue naturally */
+    if (IN.t >= IB.end && IN.uncSpawned) { introFinish(); return; }
+    if (IN.t >= IB.end) { introFinish(); return; }
+    introState(IN.t);
+    introType(IN.t);
+  }
+  /* invitation: after the intro settles, Tree breathes softly until the visitor interacts (once per session) */
+  var treeBtn = hero.querySelector('[data-m3k="0"]'), inviteDone = reduce;
+  try { if (sessionStorage.getItem("m3invited")) inviteDone = true; } catch (e) {}
+  function inviteStop() {
+    inviteDone = true;
+    if (treeBtn) treeBtn.classList.remove("m3invite");
+    try { sessionStorage.setItem("m3invited", "1"); } catch (e) {}
+  }
+  function inviteStart() { if (!inviteDone && treeBtn && !IN.on) treeBtn.classList.add("m3invite"); }
+  btns.forEach(function (b) { b.addEventListener("click", inviteStop); });
+  cv.addEventListener("pointerdown", inviteStop);
+
+  var skipAll = false;
+  function introSkip(e) {
+    if (e && e.target && e.target.closest && e.target.closest(".m3-word-trigger")) return; /* word clicks handle themselves */
+    if (IN.on) { IN.rate = Math.max(IN.rate, 6); skipAll = true; } if (TY.on) typeFinish();
+  }
+
+  /* ---------- headline typing, after the intro: "inner" pulses the orbits, "outer" pulses the fabric ---------- */
+  var h1El2 = hero.querySelector("h1"), h1HTML = h1El2 ? h1El2.innerHTML : "";
+  var TY = { on: false, t: 0, n: 0, chars: [], inner: -1, outer: -1, orbT: -1, fabT: -1, cur: null };
+  PLS.fabT = 0;
+  var TYPE_DT = 0.11;
+  function typeDOM() {
+    if (!h1El2) return;
+    var text = h1El2.textContent, idx = 0;
+    TY.inner = text.indexOf("inner"); TY.outer = text.indexOf("outer");
+    function wrap(node) {
+      var kids = [].slice.call(node.childNodes);
+      kids.forEach(function (nd) {
+        if (nd.nodeType === 3) {
+          var frag = document.createDocumentFragment();
+          for (var c = 0; c < nd.nodeValue.length; c++) {
+            var sp = document.createElement("span"); sp.className = "m3ch"; sp.textContent = nd.nodeValue[c];
+            sp.style.opacity = "0"; frag.appendChild(sp); TY.chars.push(sp); idx++;
+          }
+          node.replaceChild(frag, nd);
+        } else if (nd.nodeType === 1) wrap(nd);
+      });
+    }
+    wrap(h1El2);
+    TY.cur = document.createElement("span"); TY.cur.className = "m3caret"; TY.cur.setAttribute("aria-hidden", "true");
+    h1El2.classList.add("m3typing");
+    h1El2.style.opacity = "1";
+  }
+  function caretAt(i) {
+    if (!TY.cur) return;
+    /* absolutely positioned against the headline box, so the caret never reflows the text */
+    if (TY.cur.parentNode !== h1El2) h1El2.appendChild(TY.cur);
+    var hr = h1El2.getBoundingClientRect(), r, x, y, hgt;
+    if (i < TY.chars.length) { r = TY.chars[i].getBoundingClientRect(); x = r.left; }
+    else if (TY.chars.length) { r = TY.chars[TY.chars.length - 1].getBoundingClientRect(); x = r.right; }
+    else return;
+    hgt = r.height * 0.72;
+    y = r.top + (r.height - hgt) * 0.55;
+    TY.cur.style.left = (x - hr.left + 1).toFixed(1) + "px";
+    TY.cur.style.top = (y - hr.top).toFixed(1) + "px";
+    TY.cur.style.height = hgt.toFixed(1) + "px";
+  }
+  function typeBegin(instant) {
+    if (!h1El2 || !TY.chars.length) { if (h1El2) h1El2.style.opacity = ""; root.classList.remove("m3barwait"); inviteStart(); return; }
+    TY.on = true; TY.t = 0; TY.n = 0;
+    caretAt(0);
+    if (instant) typeFinish();
+  }
+  function typeFinish() {
+    if (!TY.chars.length) return;
+    for (var i = 0; i < TY.chars.length; i++) TY.chars[i].style.opacity = "";
+    TY.on = false;
+    if (TY.cur && TY.cur.parentNode) TY.cur.parentNode.removeChild(TY.cur);
+    h1El2.classList.remove("m3typing");
+    h1El2.innerHTML = h1HTML; h1El2.style.opacity = "";
+    if (TY.orbT < 0) PLS.orb = 0; if (TY.fabT < 0) PLS.fab = 0;
+    root.classList.remove("m3barwait"); /* bar fades in now that the headline is complete */
+    inviteStart();
+    if (pendingPulse) { if (pendingPulse === "inner") pulseOrb(); else pulseFab(); pendingPulse = null; }
+  }
+  function pulseEnv(u, dur) { /* graceful rise, gentle hold, smooth ease-out */
+    if (u < 0 || u > dur) return 0;
+    var x = u / dur, env;
+    if (x < 0.24) env = easeIO(x / 0.24);
+    else if (x < 0.46) env = 1;
+    else env = 1 - easeIO((x - 0.46) / 0.54);
+    return env * (0.9 + 0.1 * Math.cos(x * Math.PI * 3));
+  }
+  var PULSE_ORB = 1.9, PULSE_FAB = 1.8;
+  function pulseOrb() { TY.orbT = 0; }
+  function pulseFab() { TY.fabT = 0; PLS.fabT = 0; }
+  var pendingPulse = null;
+  if (h1El2) h1El2.addEventListener("click", function (e) {
+    var w = e.target.closest && e.target.closest(".m3-word-trigger");
+    if (!w) return;
+    var which = w.getAttribute("data-m3word");
+    if (IN.on) { /* still in the intro: fast-forward, pulse once it has settled */
+      IN.rate = Math.max(IN.rate, 6); skipAll = true; pendingPulse = which; return;
+    }
+    if (TY.on) typeFinish();
+    if (which === "inner") pulseOrb(); else pulseFab();
+  });
+  function typeTick(dt) {
+    if (TY.orbT >= 0) { TY.orbT += dt; PLS.orb = pulseEnv(TY.orbT, PULSE_ORB); if (TY.orbT > PULSE_ORB) { TY.orbT = -1; PLS.orb = 0; } }
+    if (TY.fabT >= 0) { TY.fabT += dt; PLS.fabT += dt; PLS.fab = pulseEnv(TY.fabT, PULSE_FAB); if (TY.fabT > PULSE_FAB) { TY.fabT = -1; PLS.fab = 0; } }
+    if (!TY.on) return;
+    TY.t += dt;
+    var n = Math.min(TY.chars.length, Math.floor(TY.t / TYPE_DT) + 1);
+    while (TY.n < n) {
+      TY.chars[TY.n].style.opacity = "1";
+      if (TY.n === TY.inner && TY.orbT < 0) TY.orbT = 0;
+      if (TY.n === TY.outer && TY.fabT < 0) { TY.fabT = 0; PLS.fabT = 0; }
+      TY.n++;
+    }
+    caretAt(TY.n);
+    if (TY.n >= TY.chars.length && TY.cur) TY.cur.style.opacity = "0";
+    if (TY.n >= TY.chars.length && TY.t > TY.chars.length * TYPE_DT + 0.45) typeFinish();
+  }
+  if (!wantIntro) inviteStart(); /* no intro: invite straight away (never with reduced motion / ?m3still) */
+  if (wantIntro) {
+    IN.on = true; introState(0); introDOM();
+    document.addEventListener("pointerdown", introSkip, true); /* clicking anywhere fast-forwards */
+    hero.addEventListener("click", function (e) { if (e.target.closest && e.target.closest("button")) introSkip(); }, true);
+  } else {
+    root.classList.remove("m3pre");
+  }
+
+  /* start: one Uncertainty approaching gently */
+  if (!IN.on) addCue(UNC, 5.2, -0.4);
+  if (reduce) { /* settle into a still frame */
     for (var i = 0; i < 150; i++) step(1 / 60);
     setPaused(true);
   }

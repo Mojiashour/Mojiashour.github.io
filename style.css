@@ -414,3 +414,41 @@ body:has(.proj) .navin{grid-template-columns:300px minmax(0,1fr)}
 .nav .menu nav{gap:6px;margin-right:10px}
 .nav .menu nav a{font-size:11px}
 }
+
+/* ===== v27: M3 intro (M -> M1 -> M2 -> M3, Mind / Mood / Milieu revealed in step with the canvas) ===== */
+/* v29: only the superscript and the Mind, Mood, Milieu line start hidden; the rest of the page stays in place */
+html.m3pre .m3hero .lab .m3 sup,html.m3pre .m3hero .lab .mmm{opacity:0}
+.m3fly{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:20}
+.m3hero .lab .m3 sup .m3slot{display:inline-grid;vertical-align:top}
+.m3hero .lab .m3 sup .m3slot>span{grid-area:1/1;justify-self:start;opacity:0;will-change:opacity,transform}
+.m3hero .lab .mmm .m3p{opacity:0;will-change:opacity,transform}
+
+/* ===== v30: simplified hero bar (prompt on the left, Tree + Uncertainty on the right, invitation pulse on Tree) ===== */
+.m3key{display:grid;font:400 12px/1.3 var(--sans);letter-spacing:.01em;text-transform:none;color:#9a9a9a}
+.m3key .m3hint{grid-area:1/1;white-space:nowrap;opacity:0;transition:opacity .5s ease}
+.m3key .m3hint.on{opacity:1}
+.m3ctl button.m3invite{position:relative}
+.m3ctl button.m3invite::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px;background:var(--ink);opacity:.12;animation:m3breathe 3.2s ease-in-out infinite;pointer-events:none}
+.m3ctl button.m3invite{animation:m3breathetxt 3.2s ease-in-out infinite}
+@keyframes m3breathe{0%,100%{opacity:.1}50%{opacity:.62}}
+@keyframes m3breathetxt{0%,100%{color:var(--mute)}50%{color:#5a5a5a}}
+@media (max-width:860px){
+.hero.m3hero .m3bar{display:flex;order:4;position:relative;width:100%;height:auto;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:10px;padding:14px 20px 18px;border-top:1px solid var(--line);background:none}
+.m3hero .m3key{order:0;width:auto;padding:0;border-top:0}
+.m3hero .m3ctl{order:0;width:auto;padding:0;gap:20px;flex-wrap:nowrap}
+}
+@media (max-width:860px) and (prefers-reduced-motion: reduce){.m3ctl button.m3invite,.m3ctl button.m3invite::after{animation:none}}
+@media (prefers-reduced-motion: reduce){.m3ctl button.m3invite,.m3ctl button.m3invite::after{animation:none}}
+
+/* ===== v31: headline hidden (space reserved) until the intro ends, then typed in ===== */
+html.m3pre .m3hero h1{opacity:0}
+.m3hero h1 .m3ch{transition:opacity .12s linear}
+.m3caret{position:absolute;width:0;border-left:1px solid rgba(17,17,17,.5);height:.72em;pointer-events:none;transition:opacity .35s ease}
+
+/* ===== v32: clickable "inner" / "outer" in the headline ===== */
+.m3hero h1 .m3-word-trigger{-webkit-appearance:none;appearance:none;display:inline;background:none;border:0;border-radius:0;padding:0;margin:0;font:inherit;font-weight:inherit;letter-spacing:inherit;line-height:inherit;color:inherit;cursor:pointer;border-bottom:1px solid transparent;transition:border-color .3s ease,opacity .3s ease}
+.m3hero h1 .m3-word-trigger:hover,.m3hero h1 .m3-word-trigger:focus-visible{border-bottom-color:rgba(17,17,17,.32);opacity:.78;outline:none}
+
+/* ===== v32b: bottom bar (note + Tree + Uncertainty) waits until the headline has finished typing ===== */
+.m3hero .m3key,.m3hero .m3ctl{transition:opacity .8s ease}
+html.m3pre .m3hero .m3key,html.m3pre .m3hero .m3ctl,html.m3barwait .m3hero .m3key,html.m3barwait .m3hero .m3ctl{opacity:0;pointer-events:none}
