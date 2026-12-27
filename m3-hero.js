@@ -624,8 +624,7 @@
     if (r) X = r[0];
     X = clamp(X, 2.4, P.spawn);
     if (sel < 0) return;
-    addCue(sel, X, randLat());
-    mark(-1); stage.classList.remove("m3armed"); /* placed: back to the opening prompt */
+    addCue(sel, X, randLat()); /* keep selected element armed so visitor can keep placing it */
     W.timer = Math.min(W.timer, 4); /* leave a short gap before the next automatic element */
     redraw();
   }
@@ -908,9 +907,9 @@
 
   /* ---------- headline typing, after the intro: "inner" pulses the orbits, "outer" pulses the fabric ---------- */
   var h1El2 = hero.querySelector("h1"), h1HTML = h1El2 ? h1El2.innerHTML : "";
-  var TY = { on: false, t: 0, n: 0, chars: [], inner: -1, outer: -1, orbT: -1, fabT: -1, cur: null };
+  var TY = { on: false, t: 0, n: 0, hold: 0, chars: [], inner: -1, outer: -1, orbT: -1, fabT: -1, cur: null };
   PLS.fabT = 0;
-  var TYPE_DT = 0.11;
+  var TYPE_DT = 0.11, INNER_PAUSE = 1.0;
   function typeDOM() {
     if (!h1El2) return;
     var text = h1El2.textContent, idx = 0;
@@ -949,7 +948,7 @@
   }
   function typeBegin(instant) {
     if (!h1El2 || !TY.chars.length) { if (h1El2) h1El2.style.opacity = ""; root.classList.remove("m3barwait"); inviteStart(); return; }
-    TY.on = true; TY.t = 0; TY.n = 0;
+    TY.on = true; TY.t = 0; TY.n = 0; TY.hold = 0;
     caretAt(0);
     if (instant) typeFinish();
   }
@@ -991,6 +990,7 @@
     if (TY.orbT >= 0) { TY.orbT += dt; PLS.orb = pulseEnv(TY.orbT, PULSE_ORB); if (TY.orbT > PULSE_ORB) { TY.orbT = -1; PLS.orb = 0; } }
     if (TY.fabT >= 0) { TY.fabT += dt; PLS.fabT += dt; PLS.fab = pulseEnv(TY.fabT, PULSE_FAB); if (TY.fabT > PULSE_FAB) { TY.fabT = -1; PLS.fab = 0; } }
     if (!TY.on) return;
+    if (TY.hold > 0) { TY.hold = Math.max(0, TY.hold - dt); caretAt(TY.n); return; }
     TY.t += dt;
     var n = Math.min(TY.chars.length, Math.floor(TY.t / TYPE_DT) + 1);
     while (TY.n < n) {
@@ -998,6 +998,11 @@
       if (TY.n === TY.inner && TY.orbT < 0) TY.orbT = 0;
       if (TY.n === TY.outer && TY.fabT < 0) { TY.fabT = 0; PLS.fabT = 0; }
       TY.n++;
+      if (TY.inner >= 0 && TY.n === TY.inner + 5) {
+        TY.hold = INNER_PAUSE;
+        TY.t = TY.n * TYPE_DT - 0.001;
+        break;
+      }
     }
     caretAt(TY.n);
     if (TY.n >= TY.chars.length && TY.cur) TY.cur.style.opacity = "0";
